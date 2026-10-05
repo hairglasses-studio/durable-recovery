@@ -1,38 +1,19 @@
+# ci — calls the shared hairglasses-studio CI. Required status check: `ci / gate`.
+# Canonical source: hairglasses-studio/.github callers/ci.yml (do not hand-edit per repo).
 name: ci
-
 on:
-  push:
-    branches: [main]
   pull_request:
-    branches: [main]
-
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.26'
-
-      - name: gofmt check
-        run: |
-          fmt_out="$(gofmt -l .)"
-          if [ -n "$fmt_out" ]; then
-            echo "The following files are not gofmt'd:"
-            echo "$fmt_out"
-            exit 1
-          fi
-
-      - name: go vet
-        run: go vet ./...
-
-      - name: go build
-        run: go build ./...
-
-      - name: go test
-        run: go test ./... -race -count=1
-
-      - name: run example
-        run: go run ./example
+  ci:
+    name: ci
+    uses: hairglasses-studio/.github/.github/workflows/reusable-ci.yml@v1
+    secrets: inherit
