@@ -1,19 +1,15 @@
-# ci — calls the shared hairglasses-studio CI. Required status check: `ci / gate`.
-# Canonical source: hairglasses-studio/.github callers/ci.yml (do not hand-edit per repo).
 name: ci
 on:
   pull_request:
   push:
-    branches: [main, master]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
-  pull-requests: read
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   ci:
     name: ci
-    uses: hairglasses-studio/.github/.github/workflows/reusable-ci.yml@v1
-    secrets: inherit
+    uses: ./.github/workflows/go.yml
