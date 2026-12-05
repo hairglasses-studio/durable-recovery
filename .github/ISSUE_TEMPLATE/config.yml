@@ -1,5 +1,0 @@
-blank_issues_enabled: true
-contact_links:
-  - name: Report a security vulnerability
-    url: https://github.com/hairglasses-studio/durable-recovery/security/advisories/new
-    about: Please report vulnerabilities privately, not as a public issue.
