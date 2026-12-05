@@ -33,6 +33,25 @@ The core idea, and the thing worth actually reading this repo for, is the
   if we'd been more conservative last week?") without touching the journal
   or executing anything.
 
+## Use the crash-recovery planner
+
+From the directory containing your application’s `go.mod`, add the planner package:
+
+```sh
+go get github.com/hairglasses-studio/durable-recovery/crashrecovery
+```
+
+```go
+import "github.com/hairglasses-studio/durable-recovery/crashrecovery"
+```
+
+Create a planner that looks for snapshots and its recovery journal under `./state`:
+
+```go
+cfg := crashrecovery.DefaultPlannerConfig(".", "state")
+planner := crashrecovery.NewPlanner(cfg)
+```
+
 ## What's in here
 
 | Package         | What it does |
