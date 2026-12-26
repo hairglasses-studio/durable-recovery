@@ -15,10 +15,13 @@ The core idea, and the thing worth actually reading this repo for, is the
   `crashrecovery.Orchestrator.DetectCrash`, and
   `crashrecovery.Planner.RebuildGraph` only read persisted state (a `Store`,
   on-disk JSON snapshots, `$HOME/.claude`'s own session bookkeeping) and
-  return a data structure describing what *should* happen. They never spawn
-  a process, write a file outside their own state directory, or touch the
-  network. You can call them from a cron job, a test, or a dry-run CLI flag
-  with zero side effects.
+  return a data structure describing what *should* happen. They write no
+  files and start no long-lived process. The one process they start is
+  `DetectCrash` running short-lived read-only `git` queries
+  (`crashrecovery/detect.go`, `exec.CommandContext(..., "git", ...)`), so it
+  needs `git` on `PATH` and a readable repository. File writes live elsewhere,
+  in `RecoveryCheckpoint.Snapshot`. You can call the planners from a cron job,
+  a test, or a dry-run CLI flag without changing anything on disk.
 - **Executors are bounded.** `powerloss.ExecutePowerLossResume` and
   `crashrecovery.Orchestrator.ExecuteRecovery` take a plan that was already
   computed and carry out *exactly* those actions — nothing more. They don't
@@ -241,6 +244,14 @@ Each guarantee names the test that proves it.
 - Non-goal: the journal is tamper-evident, not tamper-proof. Anyone who
   rewrites the whole file and recomputes every hash passes `VerifyChain`, and
   a failed file write in `Append` is not reported to the caller.
+
+Behaviour without a dedicated test (read from the code, not proven by a test):
+
+- The planners write no files and start only the read-only `git` queries
+  described above.
+- `AutoRecovery` stops after `MaxRetries` (3) and backs off between tries;
+  the tests above cover only the transient and non-transient cases.
+- `Orchestrator.ExecuteRecovery` and `VerifyRecovery` have no test.
 
 ## Where this fits
 
