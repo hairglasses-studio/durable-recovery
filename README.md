@@ -33,6 +33,87 @@ The core idea, and the thing worth actually reading this repo for, is the
   if we'd been more conservative last week?") without touching the journal
   or executing anything.
 
+## Quickstart
+
+From a fresh clone, with Go installed:
+
+```sh
+git clone https://github.com/hairglasses-studio/durable-recovery
+cd durable-recovery
+go run ./example
+```
+
+Output from a real run (the timestamp and the `alive` count differ per
+machine):
+
+```text
+== 1. power-loss resume: plan + headless execute ==
+plan: 1 action(s) for repo
+  - target=session decision=resume reason="resume interrupted session from 2026-12-26T22:13:41Z"
+executed: 1 resumed session(s), 1 launched window(s)
+
+== 2. tamper-evident decision journal + replay ==
+propose at level=auto_recover: allowed=true
+journal integrity check passed (hash chain intact)
+replay: 2 entries, 2 changed, 2 execution-delta, level=observe threshold=0.70
+
+== 3. crash-recovery orchestrator (demo resumer) ==
+crash detection: severity=none dead=0 alive=3
+...
+```
+
+Two things the demo does that a first run should expect. Step 1 uses the
+real headless executor, so it starts a detached `sh -lc` running
+`claude --resume claude-session-abc123` in a temporary directory (see
+`powerloss/execute.go`, `launchHeadlessProcess`); without a matching
+session that command has nothing to resume. Step 3 reads `$HOME/.claude`
+(session, history and task files, plus read-only `git` queries on the repos
+they name).
+The checks are `go build ./...` and `go test ./...` (`./ci.sh` adds
+`go vet`).
+
+## How it works
+
+```mermaid
+flowchart LR
+    S[("store.Store: sessions")] --> P["powerloss.PlanPowerLossResume (pure)"]
+    C[(".durable-recovery/checkpoints/*.json")] --> P
+    P --> PL["ResumePlan: resume / restart / reject + reason"]
+    PL --> X["ExecutePowerLossResume: only resume and restart actions"]
+    X --> W["detached kitty or headless process"]
+    D["journal.DecisionLog.Propose"] --> J[("DecisionJournal: SHA-256 chain, JSONL")]
+    J --> V["VerifyChain / Replay (read-only)"]
+    A["crashrecovery.AutoRecovery"] --> D
+```
+
+Recovery is split into a pure planner and a bounded executor.
+`PlanPowerLossResume` (`powerloss/plan.go`) reads sessions from a
+`store.Store` and checkpoint JSON from `<repo>/.durable-recovery/checkpoints`,
+and returns a sorted `ResumePlan`. Each candidate becomes `resume`,
+`restart` or `reject` with a reason: a session is rejected when its
+timestamp is missing or in the future, when it is older than
+`MaxSessionAge` (24h by default), or when its provider or provider session
+id is missing or not on the `store.ResumeSafe` allow-list. A malformed
+checkpoint is ignored with a warning, and the newest remaining one must
+pass `validateCheckpoint` (age, non-negative cycles and spend).
+`ExecutePowerLossResume` (`powerloss/execute.go`) re-plans and launches only
+`resume` and `restart` actions; everything else lands in `Skipped`, launch
+errors land in `Failures` without stopping the rest, and a missing kitty or
+display is refused before anything starts.
+
+Autonomous actions go through `journal.DecisionLog.Propose`
+(`journal/decision.go`): allowed only when the autonomy level is at least the
+decision required level and any confidence is at or above the threshold
+(0.7 by default). Every verdict, allowed or not, is appended to the
+`DecisionJournal` (`journal/decision_journal.go`), whose entry hash covers
+the sequence, time, previous hash and decision. `AttachOutcome` appends a
+follow-up entry instead of editing one, `VerifyChain` returns the first
+broken index, and opening a journal file verifies the chain and returns an
+error if it is broken. `crashrecovery.AutoRecovery`
+(`crashrecovery/autorecovery.go`) restarts only on transient errors, at most
+`MaxRetries` (3) times per session with a cooldown that backs off, and only
+when the gate allows it.
+
 ## Use the crash-recovery planner
 
 From the directory containing your application’s `go.mod`, add the planner package:
@@ -132,13 +213,47 @@ its own (smaller) `AutonomousDecision` type and a genuine SHA-256 hash
 chain for tamper evidence. It captures the mechanism faithfully; it is not
 a line-for-line port.
 
-## Try it
+## Guarantees and non-goals
 
-```console
-$ go build ./...
-$ go test ./...
-$ go run ./example
-```
+Each guarantee names the test that proves it.
+
+- A recent interrupted session becomes a `resume` action:
+  `TestPlanPowerLossResumeResumesInterruptedSession` (`powerloss/plan_test.go`).
+- A session older than `MaxSessionAge` is rejected, not resumed:
+  `TestPlanPowerLossResumeRejectsStaleSession`.
+- The executor launches the plan resume actions:
+  `TestExecutePowerLossResumeHeadless`.
+- The gate denies a decision above the current autonomy level and escalates
+  a low-confidence one: `TestDecisionLogProposeGatesOnLevel`,
+  `TestDecisionLogEscalatesLowConfidence` (`journal/decision_journal_test.go`).
+- The journal chain verifies after append and after reload from disk, and a
+  file whose hash does not match is rejected at open:
+  `TestDecisionJournalAppendAndChain`, `TestDecisionJournalDetectsTampering`.
+- Replay under a lower autonomy level changes the verdict without executing
+  anything: `TestReplayAtLowerLevelDeniesPreviouslyExecuted`.
+- Auto-restart happens on a transient error and is journaled as a proposal
+  plus an outcome entry, and a non-transient error is not restarted:
+  `TestAutoRecoveryRestartsOnTransientError`,
+  `TestAutoRecoverySkipsNonTransientError` (`crashrecovery/autorecovery_test.go`).
+- Non-goal: no exactly-once guarantee for side effects. The executor holds no
+  state between runs, so running it twice launches the resume command twice;
+  de-duplicating resumed work is the caller job.
+- Non-goal: the journal is tamper-evident, not tamper-proof. Anyone who
+  rewrites the whole file and recomputes every hash passes `VerifyChain`, and
+  a failed file write in `Append` is not reported to the caller.
+
+## Where this fits
+
+Long-running agent jobs die: a host reboots, a process is killed, an API
+call fails. This module is the part that decides, from persisted state and
+without side effects, what to resume or restart and what to leave alone,
+and keeps an auditable record of what an autonomous supervisor chose to do.
+It pairs with [leasequeue](https://github.com/hairglasses-studio/leasequeue)
+(who owns a unit of work, with fencing, so a stale worker cannot commit),
+[worktree-isolate](https://github.com/hairglasses-studio/worktree-isolate)
+(the working copy a resumed agent returns to) and
+[agent-consensus](https://github.com/hairglasses-studio/agent-consensus)
+(quorum before a consequential action).
 
 ## Status
 
