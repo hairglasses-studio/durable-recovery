@@ -259,6 +259,14 @@ Each guarantee names the test that proves it.
   `TestDecisionJournalAppendAndChain`, `TestDecisionJournalDetectsTampering`.
 - Replay under a lower autonomy level changes the verdict without executing
   anything: `TestReplayAtLowerLevelDeniesPreviouslyExecuted`.
+- Replay is deterministic: a journal reloaded from disk replays to an
+  identical result on every run, for six configurations, and a replay leaves
+  the journal file unchanged: `TestReplayIsDeterministic`,
+  `TestReplayDoesNotChangeJournal` (`journal/replay_proof_test.go`).
+- Editing one field of a stored entry without recomputing its hash, or
+  removing an entry from the middle of the file, is rejected when the journal
+  is opened, and the error names the entry: `TestJournalDetectsEditedEntry`,
+  `TestJournalDetectsRemovedMiddleEntry`.
 - Auto-restart happens on a transient error and is journaled as a proposal
   plus an outcome entry, and a non-transient error is not restarted:
   `TestAutoRecoveryRestartsOnTransientError`,
@@ -268,7 +276,10 @@ Each guarantee names the test that proves it.
   de-duplicating resumed work is the caller job.
 - Non-goal: the journal is tamper-evident, not tamper-proof. Anyone who
   rewrites the whole file and recomputes every hash passes `VerifyChain`, and
-  a failed file write in `Append` is not reported to the caller.
+  a failed file write in `Append` is not reported to the caller. Removing the
+  last entries from the end of the file is not detected either, because the
+  shorter chain still verifies (`TestJournalDoesNotDetectTailTruncation`
+  records this). A line that is not valid JSON is skipped on load.
 
 Behaviour without a dedicated test (read from the code, not proven by a test):
 
