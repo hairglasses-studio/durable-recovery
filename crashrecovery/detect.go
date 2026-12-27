@@ -184,6 +184,10 @@ type Orchestrator struct {
 	store   store.Store
 	OnEvent func(kind string, data map[string]any)
 
+	// StateDir is the directory DetectCrash reads session, task and history
+	// files from. Empty means $HOME/.claude.
+	StateDir string
+
 	mu               sync.Mutex
 	lastCheck        time.Time
 	lastPlan         *CrashRecoveryPlan
@@ -254,7 +258,10 @@ func (o *Orchestrator) FailedRecoveries() int {
 // DetectCrash scans $HOME/.claude/sessions for dead processes within window
 // and returns a recovery plan if the dead-session count meets threshold.
 func (o *Orchestrator) DetectCrash(ctx context.Context, window time.Duration, threshold int) (*CrashRecoveryPlan, error) {
-	claudeDir := claudeBaseDir()
+	claudeDir := o.StateDir
+	if claudeDir == "" {
+		claudeDir = claudeBaseDir()
+	}
 
 	sessions, err := loadClaudeSessions(claudeDir)
 	if err != nil {
