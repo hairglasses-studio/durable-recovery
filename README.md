@@ -14,7 +14,8 @@ The core idea, and the thing worth actually reading this repo for, is the
 - **Planners are pure.** `powerloss.PlanPowerLossResume`,
   `crashrecovery.Orchestrator.DetectCrash`, and
   `crashrecovery.Planner.RebuildGraph` only read persisted state (a `Store`,
-  on-disk JSON snapshots, `$HOME/.claude`'s own session bookkeeping) and
+  on-disk JSON snapshots, `$HOME/.claude`'s own session bookkeeping, or the
+  directory in `Orchestrator.StateDir` when set) and
   return a data structure describing what *should* happen. They write no
   files and start no long-lived process. The one process they start is
   `DetectCrash` running short-lived read-only `git` queries
@@ -46,32 +47,56 @@ cd durable-recovery
 go run ./example
 ```
 
-Output from a real run (the timestamp and the `alive` count differ per
-machine):
+The default run has no side effects. It starts no external program, makes no
+network call, and does not read `$HOME/.claude`. It writes only under one
+temporary directory, which it prints at the top and removes on exit.
+
+Output from a real run (the directory name and the timestamp differ per run):
 
 ```text
+mode: dry run: no external program is started
+work dir (removed on exit): /tmp/durable-recovery-example-NNNNNNNNNN
+
 == 1. power-loss resume: plan + headless execute ==
 plan: 1 action(s) for repo
-  - target=session decision=resume reason="resume interrupted session from 2026-12-26T22:13:41Z"
-executed: 1 resumed session(s), 1 launched window(s)
+  - target=session decision=resume reason="resume interrupted session from 2026-12-27T03:49:31Z"
+  [not started] would run in the repo dir: cd '/tmp/durable-recovery-example-NNNNNNNNNN/repo' && 'claude' '--resume' 'claude-session-abc123'
+executed: 1 resumed session(s), 1 recorded window(s)
 
 == 2. tamper-evident decision journal + replay ==
 propose at level=auto_recover: allowed=true
 journal integrity check passed (hash chain intact)
 replay: 2 entries, 2 changed, 2 execution-delta, level=observe threshold=0.70
 
-== 3. crash-recovery orchestrator (demo resumer) ==
-crash detection: severity=none dead=0 alive=3
-...
+== 3. crash-recovery orchestrator (demo resumer, seeded state dir) ==
+crash detection: severity=minor dead=1 alive=0
+
+== 4. checkpoint primitives (phase, cost ledger, lock scan) ==
+phase=planning cycle=1
+cost ledger total for sess-1: $0.55
+lock recovery plan: 0 candidate(s), 0 skipped
 ```
 
-Two things the demo does that a first run should expect. Step 1 uses the
-real headless executor, so it starts a detached `sh -lc` running
-`claude --resume claude-session-abc123` in a temporary directory (see
-`powerloss/execute.go`, `launchHeadlessProcess`); without a matching
-session that command has nothing to resume. Step 3 reads `$HOME/.claude`
-(session, history and task files, plus read-only `git` queries on the repos
-they name).
+How the default run stays inert:
+
+- Step 1 replaces the headless launcher (`ExecuteOptions.LaunchHeadless`)
+  with a function that prints the resume command instead of running it.
+- Step 3 points `Orchestrator.StateDir` at a seeded directory inside the
+  temporary directory, so crash detection never reads `$HOME/.claude`. The
+  seeded session lives in a non-git directory, so no `git` query runs.
+
+`TestDefaultDemoStartsNoExternalProgram` (`example/main_test.go`) runs this
+path with `PATH` holding only fake `sh`, `claude`, `git` and `kitty`
+programs that log their start, and a `HOME` holding decoy session files. It
+fails if any fake starts or a decoy is read. `TestLiveFlagStartsResumeCommand`
+shows the same fakes do record a start when `-live` is set.
+
+`go run ./example -live` is the opt-in real mode: step 1 then starts a
+detached `sh -lc` that runs `claude --resume claude-session-abc123` in the
+temporary directory (`powerloss/execute.go`, `launchHeadlessProcess`).
+Without a matching session that command has nothing to resume. Run it only
+on a machine where starting that command is acceptable.
+
 The checks are `go build ./...` and `go test ./...` (`./ci.sh` adds
 `go vet`).
 
