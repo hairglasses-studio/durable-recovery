@@ -306,6 +306,15 @@ It pairs with [leasequeue](https://github.com/hairglasses-studio/leasequeue)
 
 No tagged releases yet. The API may change before v1.0.
 
+## How it was built
+
+The owner designed this module and directed AI coding agents to write most
+of the code. One commit in the visible history carries an AI co-author
+trailer. A change is gated by the checks in `.github/workflows/go.yml`:
+`gofmt -l .` must print nothing, then `go vet ./...`,
+`go test -race -count=1 ./...` and `govulncheck ./...`. `./ci.sh` runs `go
+vet` and `go test` locally.
+
 ## Related
 
 Part of a set of small Go packages for running fleets of coding agents:
