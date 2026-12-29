@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-durable-recovery has no tagged releases yet. Fixes land on `main`.
+durable-recovery has one tagged release, v0.1.0. Fixes land on `main`.
 
 ## Reporting a vulnerability
 

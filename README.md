@@ -304,7 +304,7 @@ It pairs with [leasequeue](https://github.com/hairglasses-studio/leasequeue)
 
 ## Status
 
-No tagged releases yet. The API may change before v1.0.
+Latest release is v0.1.0. The API may change before v1.0.
 
 ## How it was built
 
